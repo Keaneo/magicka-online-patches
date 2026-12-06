@@ -9,7 +9,7 @@ Set-StrictMode -Version Latest
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $testRoot = Join-Path $projectRoot 'tests'
 $projects = @(Get-ChildItem -LiteralPath $testRoot -Recurse -Filter 'Magicka.Revival.*.csproj' | Sort-Object FullName)
-if ($projects.Count -ne 4) { throw 'Expected the four standalone Revival test harnesses.' }
+if ($projects.Count -ne 3) { throw 'Expected the three standalone production test harnesses.' }
 foreach ($testProject in $projects) {
     Write-Output ('Running standalone multiplayer checks: ' + $testProject.BaseName)
     $testArguments = @('run', '--project', $testProject.FullName, '--configuration', $Configuration, '--no-build', '--no-restore')

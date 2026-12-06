@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using Magicka.Revival.Patcher;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -22,6 +23,12 @@ internal static class Program
             string exists = Path.Combine(directory, "exists.exe"); File.WriteAllText(exists, "keep me");
             Reject(() => RevivalPatcher.PatchFiles(unknown, "missing.dll", exists));
             Check(File.ReadAllText(exists) == "keep me", "existing output untouched");
+            using (JsonDocument dependency = JsonDocument.Parse(File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../patch-dependencies.json")))))
+            {
+                JsonElement patch = dependency.RootElement.GetProperty("dependencies")[0];
+                Check(patch.GetProperty("required").GetBoolean() && !patch.GetProperty("redistributed").GetBoolean(), "upstream is required and separately installed");
+                Check(patch.GetProperty("supportedExecutableSha256").GetString() == RevivalPatcher.SupportedInputSha256, "dependency pin matches transformation guard");
+            }
             if (args.Length == 2)
             {
                 string runtimeHash = RevivalPatcher.Hash(args[1]), inputHash = RevivalPatcher.Hash(args[0]);
@@ -30,7 +37,7 @@ internal static class Program
                 Check(!report.GameplayValidated && report.Kind == "Magicka.Revival.Experimental", "experimental manifest");
                 Check(report.InputSha256 == inputHash && report.RuntimeSha256 == runtimeHash && report.OutputSha256 == RevivalPatcher.Hash(output), "output and input hashes");
                 Check(RevivalPatcher.Hash(args[0]) == inputHash && RevivalPatcher.Hash(args[1]) == runtimeHash, "real inputs unchanged");
-                Check(report.Hooks.Length >= 8 && report.Hooks.Distinct().Count() == report.Hooks.Length, "distinct semantic hooks");
+                Check(report.Hooks.Length == 9 && report.Hooks.Distinct().Count() == report.Hooks.Length, "reviewed semantic hooks only");
                 using AssemblyDefinition game = AssemblyDefinition.ReadAssembly(output);
                 ModuleDefinition module = game.MainModule;
                 Check(module.Runtime == TargetRuntime.Net_2_0 && module.Architecture == TargetArchitecture.I386, "CLR2 and native architecture");
@@ -39,12 +46,7 @@ internal static class Program
                 {
                     TypeDefinition type = module.GetType("Magicka.Network.Network" + role);
                     MethodDefinition receive = type.Methods.Single(m => m.Name == "ReadMessage");
-                    Instruction policy = receive.Body.Instructions.Single(i => IsCall(i, "NetworkActionGuard", "AllowIncomingAction"));
-                    Check(policy.Previous.Operand is FieldReference time && time.Name == "TimeStamp" && time.FieldType.FullName == "System.Double", role + " timestamp argument");
-                    Check(policy.Next.OpCode == OpCodes.Brtrue && policy.Next.Next.OpCode == (role == "Server" ? OpCodes.Leave : OpCodes.Ret), role + " denial exits native dispatch");
-                    Instruction resume = (Instruction)policy.Next.Operand;
-                    Check(resume.OpCode == OpCodes.Nop && resume.Next.Next.Next.Operand is MethodReference nativeAction &&
-                        nativeAction.FullName == "System.Void Magicka.GameLogic.Entities.Character::NetworkAction(Magicka.Network.CharacterActionMessage&)", role + " policy enters guarded native action");
+                    Check(!receive.Body.Instructions.Any(i => IsCall(i, "NetworkActionGuard", "AllowIncomingAction")), role + " speculative action policy excluded");
                     MethodDefinition ctor = type.Methods.Single(m => m.IsConstructor && !m.IsStatic);
                     Check(ctor.Body.Instructions.Count(i => IsCall(i, "PacketReaderGuard", "CreateReader")) == 1, role + " bounded reader created once");
                     MethodDefinition update = type.Methods.Single(m => m.Name == "Update");
@@ -59,8 +61,9 @@ internal static class Program
                 Instruction selection = quick.Body.Instructions.Single(i => IsCall(i, "MatchmakingPolicy", "SelectQuickJoinLobbyIndex"));
                 Check(selection.Previous.OpCode == OpCodes.Ldfld && selection.Previous.Previous.OpCode == OpCodes.Ldarga, "Quick Join uses callback count");
                 Check(quick.Body.Instructions.Any(i => i.Operand is Instruction target && ReferenceEquals(target, selection.Previous.Previous)), "native branch enters Quick Join policy");
-                Instruction key = quick.Body.Instructions.Single(i => i.OpCode == OpCodes.Ldstr && (string)i.Operand == "joinable");
-                Check(key.Next.OpCode == OpCodes.Ldc_I4_1 && key.Next.Next.OpCode == OpCodes.Ldc_I4_0, "joinable equals one retry filter");
+                Instruction key = quick.Body.Instructions.Single(i => i.OpCode == OpCodes.Ldstr && (string)i.Operand == "playing");
+                Check(key.Next.OpCode == OpCodes.Ldc_I4_0 && key.Next.Next.OpCode == OpCodes.Ldc_I4_0, "distance retry preserves playing equals zero");
+                Check(!quick.Body.Instructions.Any(i => i.OpCode == OpCodes.Ldstr && (string)i.Operand == "joinable"), "retry no longer excludes host metadata joinable equals one");
                 Check(selection.Next.Operand is MethodReference get && get.Name == "GetLobbyByIndex", "native lookup preserved");
                 Reject(() => RevivalPatcher.PatchFiles(args[0], args[1], output));
                 string reapply = Path.Combine(directory, "reapply.exe");

@@ -9,7 +9,6 @@ namespace Magicka.Revival.Patcher;
 internal static class PacketHooks
 {
     private const string GuardName = "Magicka.Revival.Runtime.PacketReaderGuard";
-    internal const int MaximumPacketsPerUpdate = 256;
 
     internal static void Apply(ModuleDefinition game, ModuleDefinition runtime, List<MethodDefinition> changed, List<string> labels)
     {
@@ -42,6 +41,7 @@ internal static class PacketHooks
             if (!server)
             {
                 BoundCheckpointAllocation(game, read);
+                changed.Add(read);
                 labels.Add("Client checkpoint byte count checked before allocation");
             }
             Instruction reset = RevivalPatcher.At(update, server ? 0x1f2 : 0x184, OpCodes.Ldarg_0);
@@ -62,23 +62,7 @@ internal static class PacketHooks
             dispatch.Operand = thunk;
             changed.Add(thunk); labels.Add(role + " truncated packet and decoder progress recovery");
 
-            // Defer queued packets to the next normal update instead of draining an
-            // unbounded stream of traffic before the game can render another frame.
-            // The budget counts attempts, covering a transport that repeatedly says
-            // a packet is available but fails ReadP2PPacket as well.
-            Instruction receive = RevivalPatcher.At(update, server ? 0x1e1 : 0x168, OpCodes.Ldarg_0);
-            Instruction exit = server ? RevivalPatcher.At(update, 0x232, OpCodes.Ldarg_0) : update.Body.Instructions.Last();
-            if (!server && exit.OpCode != OpCodes.Ret) throw new InvalidOperationException("Native receive loop exit differs.");
-            if (update.Body.ExceptionHandlers.Count != 0) throw new InvalidOperationException("Unexpected receive update exception regions.");
-            VariableDefinition attempts = new VariableDefinition(game.TypeSystem.Int32);
-            update.Body.Variables.Add(attempts); update.Body.InitLocals = true;
-            Instruction first = update.Body.Instructions[0];
-            update.Body.GetILProcessor().InsertBefore(first, Instruction.Create(OpCodes.Ldc_I4_0));
-            update.Body.GetILProcessor().InsertBefore(first, Instruction.Create(OpCodes.Stloc, attempts));
-            RevivalPatcher.InsertBeforeRetargeted(update, receive,
-                Instruction.Create(OpCodes.Ldloc, attempts), Instruction.Create(OpCodes.Ldc_I4, MaximumPacketsPerUpdate), Instruction.Create(OpCodes.Bge, exit),
-                Instruction.Create(OpCodes.Ldloc, attempts), Instruction.Create(OpCodes.Ldc_I4_1), Instruction.Create(OpCodes.Add), Instruction.Create(OpCodes.Stloc, attempts));
-            changed.Add(update); labels.Add(role + " receive pump defers after 256 packet attempts per update");
+            changed.Add(update);
         }
     }
 

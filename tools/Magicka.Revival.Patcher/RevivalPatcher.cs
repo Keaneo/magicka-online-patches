@@ -51,7 +51,6 @@ public static class RevivalPatcher
         string[] initialReferences = game.MainModule.AssemblyReferences.Select(r => r.FullName).OrderBy(n => n).ToArray();
         List<string> labels = new List<string>();
         List<MethodDefinition> changed = new List<MethodDefinition>();
-        ApplyActionHooks(game.MainModule, library.MainModule, changed, labels);
         ApplyQuickJoinHook(game.MainModule, library.MainModule, changed, labels);
         ApplyPacketHooks(game.MainModule, library.MainModule, changed, labels);
         foreach (MethodDefinition method in changed) { LongBranches(method); ValidateMethod(method); }
@@ -104,40 +103,6 @@ public static class RevivalPatcher
             throw new InvalidOperationException("Expected the standalone net35 / CLR 2 Revival runtime.");
     }
 
-    private static void ApplyActionHooks(ModuleDefinition game, ModuleDefinition runtime, List<MethodDefinition> changed, List<string> labels)
-    {
-        MethodReference policy = game.ImportReference(Method(Type(runtime, RuntimeName + ".NetworkActionGuard"), "AllowIncomingAction", "System.Boolean", true,
-            "System.Object", "System.Object", "System.UInt64", "System.Int32", "System.Int32", "System.Int32", "System.Double"));
-        MethodReference id = AllTypes(game.Types).SelectMany(t => t.Methods).Where(m => m.HasBody).SelectMany(m => m.Body.Instructions)
-            .Select(i => i.Operand).OfType<MethodReference>().First(m => m.DeclaringType.FullName == "SteamWrapper.SteamID" && m.Name == "get_AsUInt64" && m.HasThis && m.Parameters.Count == 0 && m.ReturnType.FullName == "System.UInt64");
-        TypeDefinition message = Type(game, "Magicka.Network.CharacterActionMessage");
-        FieldDefinition action = Field(message, "Action", "Magicka.Network.ActionType"), p0 = Field(message, "Param0I", "System.Int32"),
-            p3 = Field(message, "Param3I", "System.Int32"), timestamp = Field(message, "TimeStamp", "System.Double");
-        foreach (bool server in new[] { true, false })
-        {
-            MethodDefinition receive = Method(Type(game, "Magicka.Network.Network" + (server ? "Server" : "Client")), "ReadMessage", "System.Void", false, "System.IO.BinaryReader", "SteamWrapper.SteamID");
-            VariableDefinition character = receive.Body.Variables[server ? 114 : 71], body = receive.Body.Variables[server ? 112 : 70];
-            Instruction anchor = At(receive, server ? 0x1aa3 : 0x11c8, OpCodes.Ldloc_S);
-            if (anchor.Operand != character || character.VariableType.FullName != "Magicka.GameLogic.Entities.Character" || body.VariableType.FullName != message.FullName ||
-                anchor.Next.OpCode != OpCodes.Ldloca_S || anchor.Next.Operand != body || anchor.Next.Next.Operand is not MethodReference call || call.Name != "NetworkAction")
-                throw new InvalidOperationException("Native character action path differs.");
-            Instruction resume = Instruction.Create(OpCodes.Nop);
-            List<Instruction> guard = new List<Instruction> {
-                Instruction.Create(OpCodes.Ldarg_0), Instruction.Create(OpCodes.Ldloc, character),
-                Instruction.Create(OpCodes.Ldarga, receive.Parameters[1]), Instruction.Create(OpCodes.Call, id),
-                Instruction.Create(OpCodes.Ldloca, body), Instruction.Create(OpCodes.Ldfld, action), Instruction.Create(OpCodes.Conv_I4),
-                Instruction.Create(OpCodes.Ldloca, body), Instruction.Create(OpCodes.Ldfld, p0),
-                Instruction.Create(OpCodes.Ldloca, body), Instruction.Create(OpCodes.Ldfld, p3),
-                Instruction.Create(OpCodes.Ldloca, body), Instruction.Create(OpCodes.Ldfld, timestamp), Instruction.Create(OpCodes.Call, policy),
-                Instruction.Create(OpCodes.Brtrue, resume)
-            };
-            guard.Add(server ? Instruction.Create(OpCodes.Leave, At(receive, 0x1e93, OpCodes.Ret)) : Instruction.Create(OpCodes.Ret));
-            guard.Add(resume);
-            InsertBeforeRetargeted(receive, anchor, guard.ToArray());
-            changed.Add(receive); labels.Add((server ? "Server" : "Client") + " character action ownership and payload guard");
-        }
-    }
-
     private static void ApplyQuickJoinHook(ModuleDefinition game, ModuleDefinition runtime, List<MethodDefinition> changed, List<string> labels)
     {
         MethodDefinition join = Method(Type(game, "Magicka.GameLogic.GameStates.Menu.Main.SubMenuOnline"), "OnRequestedLobbyList_QuickJoin", "System.Void", false, "SteamWrapper.LobbyMatchList");
@@ -152,12 +117,15 @@ public static class RevivalPatcher
             retryJoinable.Next.OpCode != OpCodes.Ldc_I4_0 || retryJoinable.Next.Next.Operand is not MethodReference filter ||
             filter.FullName != "System.Void SteamWrapper.SteamMatchmaking::AddRequestLobbyListNumericalFilter(System.String,System.Int32,SteamWrapper.LobbyComparison)")
             throw new InvalidOperationException("Quick Join retry filter differs.");
-        retryJoinable.OpCode = OpCodes.Ldc_I4_1;
+        // Match the initial search's pre-game-only filter. The host publishes
+        // joinable="1", while native set_Playing maintains playing="0"/"1".
+        // Changing only the comparison value would also admit in-progress games.
+        retryJoinable.Previous.Operand = "playing";
         // Keep the original instruction object: the native nonempty-list branch must enter our scan.
         anchor.OpCode = OpCodes.Ldarga; anchor.Operand = join.Parameters[0];
         InsertAfter(join, anchor, Instruction.Create(OpCodes.Ldfld, count), Instruction.Create(OpCodes.Call, select));
         changed.Add(join); labels.Add("Quick Join scans published servers in bounded Steam result order");
-        labels.Add("Quick Join distance retries request joinable lobbies");
+        labels.Add("Quick Join distance retries preserve the pre-game filter");
     }
 
     // Packet hook implementation follows the exact receive and constructor contracts below.

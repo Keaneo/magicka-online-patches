@@ -5,6 +5,6 @@
     <LangVersion>3</LangVersion>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Magicka.Revival.Runtime/Magicka.Revival.Runtime.csproj" />
+    <Compile Include="../NetworkActionGuard.cs" Link="NetworkActionGuard.cs" />
   </ItemGroup>
 </Project>

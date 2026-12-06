@@ -4,7 +4,7 @@ An experimental, standalone multiplayer layer for the original Magicka, built on
 
 **Install both layers:** players must first install the supported Community Patch from its maintainer, then apply our compatible multiplayer additions. Community Patch is a mandatory external dependency, not code or game binaries bundled by this repository. Version 0.0.60 is the currently pinned baseline; other versions need an explicit compatibility review. See [patch-dependencies.json](patch-dependencies.json).
 
-This is development source, not a supported release. Existing candidate changes cover Quick Join selection/filtering, packet decoding, and basic input ownership. Each change must be checked against upstream and supported by a regression or reproduction. Offline tests do not establish online gameplay, matchmaking success, or performance gains. The next acceptance milestone is reproducible two-client game testing.
+This is development source, not a supported release. The reviewed default candidate covers Quick Join selection/filtering and packet decoding. The upstream audit retired the first action allowlist and an unmeasured receive limit; they are not shipped as anti-cheat or performance fixes. Each new change must be checked against upstream and supported by a regression or reproduction. Offline tests do not establish online gameplay, matchmaking success, or performance gains. The next acceptance milestone is reproducible two-client game testing.
 
 ## Build and test
 
