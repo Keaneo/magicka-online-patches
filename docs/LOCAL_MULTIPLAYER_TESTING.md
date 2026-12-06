@@ -16,9 +16,15 @@ No managed process-name or mutex singleton check was found. This is not evidence
 
 Profile and settings files are relative to the game directory (`SaveData/Profile.sav`, `SaveData/Settings.sav`). Startup changes the current directory itself. A different launcher working directory alone does not isolate profiles. Separate physical test roots or an explicit profile-path adapter are required. Steam auto-cloud effects have not been assessed.
 
+## Implemented offline process fixture
+
+The standalone test command now runs `tools/Magicka.Revival.Lab`: twelve loopback scenarios plus an independent owned-process timeout/cleanup probe. Both peers are actual child processes using the production net8 packet reader. Each run records process IDs, exit codes, exact milestones and stdout/stderr under ignored `artifacts/lab/`. The parent checks acknowledgements and recovery, and attempts each child's cleanup independently even when another cleanup fails.
+
+This completes the first process-fixture foundation, not in-game testing. The transport is a custom 4,096-byte TCP fixture protocol; it is not Magicka's native packet format or Steam discovery. See [fixture usage and limits](../tools/Magicka.Revival.Lab/README.md) and [the inspected native integration contract](NATIVE_LAB_CONTRACT.md).
+
 ## Development milestones
 
-1. Build an independent two-process loopback fixture with local peer IDs, a per-run session token, bounded framing, deterministic discovery, fault injection and isolated output. This can exercise packet and synchronization work without loading the game. It is not in-game multiplayer or Steam matchmaking evidence.
+1. Completed the first independent two-process fixture with local peer IDs, a per-run session token, bounded framing, a parent-distributed endpoint, delay/fragment/burst/malformed/disconnect cases and isolated output. It tests packet handling; it does not yet test game-state synchronization, packet loss, in-game multiplayer or Steam matchmaking.
 2. Prototype an explicit development-only game transport while preserving native client/server role expectations. Keep its local IDs and admission separate from real Steam authentication. Do not synthesize Steam approval callbacks or weaken production admission checks.
 3. Add a test driver using native game hooks to select a level, ready participants, cast known actions and record state milestones. Use bounded run durations, process ownership, isolated profiles, deterministic seeds where available, timeouts, frame-time/memory samples and local result files. Detect initialization failure, stale state, disconnect, divergence and timeout explicitly.
 4. Run repeated local joins, loading, revival, restart/disconnect and level changes. Compare upstream-only and patched configurations. Replay controlled delay/loss/burst cases without treating altered transport as proof of production behavior.

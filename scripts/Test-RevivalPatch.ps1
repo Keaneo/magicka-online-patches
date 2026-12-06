@@ -20,4 +20,8 @@ foreach ($testProject in $projects) {
     & dotnet @testArguments
     if ($LASTEXITCODE -ne 0) { throw ('Standalone multiplayer checks failed: ' + $testProject.BaseName) }
 }
+Write-Output 'Running two-process loopback fixture (authored peers only)'
+$lab = Join-Path $projectRoot ('tools\Magicka.Revival.Lab\bin\' + $Configuration + '\net8.0\Magicka.Revival.Lab.dll')
+& dotnet $lab run
+if ($LASTEXITCODE -ne 0) { throw 'Two-process loopback fixture failed.' }
 Write-Output 'All standalone multiplayer checks passed. Magicka and Steam were not launched.'

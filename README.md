@@ -15,6 +15,8 @@ Requires the .NET 8 SDK. Building the authored runtime and tools does not requir
 ./scripts/Test-RevivalPatch.ps1 -SkipPinnedBinary
 ```
 
+The test script includes an isolated two-process loopback fixture: twelve transport/packet scenarios plus an owned-process timeout/cleanup probe. It exercises the net8 packet reader across real IPC, while game execution and Steam remain untouched. Local JSON evidence stays under ignored `artifacts/lab/`. See [the fixture](tools/Magicka.Revival.Lab/README.md).
+
 For local metadata/rewrite checks, obtain the pinned prerequisite payload with `./scripts/Get-CommunityPatch.ps1`, then run `./scripts/Test-RevivalPatch.ps1`. The downloader verifies the maintainer's files-only release; it does not install or run it. `./scripts/Stage-RevivalPatch.ps1` prepares local transformed files under ignored `artifacts/revival/`. Do not distribute those game files.
 
 - [Implementation and live acceptance](docs/MULTIPLAYER_PATCH.md)
