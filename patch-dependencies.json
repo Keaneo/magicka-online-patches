@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "patchId": "Magicka.OnlinePatches",
+  "developmentVersion": "0.1.0",
+  "dependencies": [
+    {
+      "id": "Magicka.CommunityPatch",
+      "required": true,
+      "version": "0.0.60",
+      "releaseUrl": "https://github.com/Alexander-Aue-Johr/magicka-patch/releases/tag/0.0.60",
+      "installation": "separately-installed-by-user",
+      "redistributed": false,
+      "supportedExecutableSha256": "f9457611b5407f40a21548c979c7856d8bc4ef43c9fddcf5c4570494029e347d",
+      "unknownVersions": "reject-until-reviewed"
+    }
+  ],
+  "endlessRequired": false,
+  "onlineGameplayValidated": false
+}
